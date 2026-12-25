@@ -62,6 +62,15 @@
     .spec-link:hover {
       text-decoration: underline;
     }
+    .node-img { max-width: 90%; }
+    .note { line-height: 1.5; color: #c2c2c2; margin: 0 0 15px; }
+    .info-box:has(.value) { display: flex; justify-content: space-between; gap: 8px; }
+    .value { text-align: right; overflow-wrap: anywhere; }
+    @media (max-width: 680px) {
+      h1 { font-size: 2.1rem; }
+      .info-grid, .spec-grid { grid-template-columns: 1fr; gap: 9px; }
+      .container { padding: 14px; margin: 22px auto; }
+    }
   </style>
 </head>
 
@@ -69,13 +78,29 @@
 
   <header>
     <h1>Vex1 Meshtastic Node</h1>
-    <img src="https://images.guns.lol/b776a4caeed397fc8779c20887f2dcf2fe2dc3b8/Wa5EU4.png" alt="Node Image" class="node-img">
+    <img src="https://images.guns.lol/b776a4caeed397fc8779c20887f2dcf2fe2dc3b8/Wa5EU4.png" alt="Vex1 Heltec V3 radio and its mounted enclosure" class="node-img">
   </header>
 
   <div class="container">
 
     <h2 class="section-title">Live Telemetry</h2>
-    <div id="info" class="info-grid">Loading…</div>
+    <p class="note" id="reading" role="status">Checking the public mesh feed…</p>
+    <div id="info" class="info-grid"></div>
+
+    <h2 class="section-title" style="margin-top:35px;">Radio Settings</h2>
+    <p class="note">Vex1 is a fixed Meshtastic node in Ostrava, Czech Republic. It sends battery and radio statistics once an hour. Each outgoing message can travel through up to seven relays.</p>
+    <div class="info-grid">
+      <div class="info-box"><span class="label">Role</span><span class="value">Client</span></div>
+      <div class="info-box"><span class="label">Region</span><span class="value">EU 868</span></div>
+      <div class="info-box"><span class="label">Preset</span><span class="value">Medium Fast</span></div>
+      <div class="info-box"><span class="label">Frequency</span><span class="value">869.525 MHz</span></div>
+      <div class="info-box"><span class="label">Hop limit</span><span class="value">7</span></div>
+      <div class="info-box"><span class="label">TX power setting</span><span class="value">27 dBm</span></div>
+      <div class="info-box"><span class="label">Device telemetry</span><span class="value">Every hour</span></div>
+      <div class="info-box"><span class="label">Node info</span><span class="value">Every 3 hours</span></div>
+      <div class="info-box"><span class="label">Firmware</span><span class="value">2.7.26.54e0d8d</span></div>
+      <div class="info-box"><span class="label">Screen timeout</span><span class="value">30 seconds</span></div>
+    </div>
 
     <h2 class="section-title" style="margin-top:35px;">Contact</h2>
     <div class="info-box">
@@ -99,14 +124,14 @@
       <div class="spec-card">
         <span class="spec-label">Antenna</span>
         <a class="spec-link" >
-          In kit
+          Stock Heltec antenna
         </a>
       </div>
 
       <div class="spec-card">
         <span class="spec-label">Battery</span>
         <a class="spec-link" href="https://www.aliexpress.com/item/1005009961316944.html" target="_blank">
-          1800mAh PS3 controller batt (buy a real one instead)
+          1,800 mAh PS3 controller battery
         </a>
       </div>
 
@@ -122,122 +147,106 @@
     <!-- VISITOR COUNTER BLOCK -->
     <h2 class="section-title" style="margin-top:35px;">Visitors</h2>
     <div class="info-box">
-      <span class="label">Total Visitors:</span>
+      <span class="label">Total page views:</span>
       <span class="value" id="visitor-count">Loading…</span>
     </div>
 
   </div> <!-- end container -->
 
   <script>
-    function fmtNum(x) {
-      if (!x) return x;
-      const n = Number(x);
-      return isNaN(n) ? x : n.toFixed(2);
-    }
+    // A dated local reading keeps the last verified values visible during feed outages.
+    const snapshot = {"time": 1798227189000, "battery": 78, "volts": 3.975, "channel": 0, "tx": 0.005, "uptime": 306};
+    let latest = snapshot;
+    const valid = value => typeof value === 'number' && Number.isFinite(value);
 
-    function fmtDate(d) {
-      if (!d) return '';
-      const dt = new Date(d);
-      return dt.toLocaleString();
-    }
-
-    async function load() {
-      const box = document.getElementById('info');
-      box.textContent = 'Loading…';
-
-      const controller = new AbortController();
-      setTimeout(() => controller.abort(), 60000);
-
-      const target = 'https://map.nikdocz1234.workers.dev/';
-
-      let res;
-      try {
-        res = await fetch(target, { signal: controller.signal, cache: 'no-store' });
-      } catch (err) {
-        box.textContent = 'Request failed.';
-        return;
-      }
-
-      if (!res.ok) {
-        box.textContent = 'Failed to load node data.';
-        return;
-      }
-
-      let data;
-      try {
-        data = await res.json();
-      } catch {
-        box.textContent = 'Invalid JSON.';
-        return;
-      }
-
-      let nodes = [];
-      if (Array.isArray(data)) nodes = data;
-      else if (Array.isArray(data.nodes)) nodes = data.nodes;
-      else if (Array.isArray(data.data)) nodes = data.data;
-
-      const node = nodes.find(n => n?.short_name?.toLowerCase() === 'vex1');
-      if (!node) {
-        box.textContent = 'Node vex1 not found.';
-        return;
-      }
-
+    function showReading(note) {
+      const t = new Date(latest.time).toLocaleString('en-GB', {
+        dateStyle: 'medium', timeStyle: 'long', timeZone: 'Europe/Prague'
+      });
+      document.getElementById('reading').textContent =
+        (latest === snapshot ? 'Saved reading from Vex1' : 'Mesh report') + ' · ' + t + '. ' + note;
       const fields = [
-        ['Name', node.long_name],
-        ['Battery (%)', node.battery_level],
-        ['Voltage (V)', fmtNum(node.voltage)],
-        ['Channel Util (%)', fmtNum(node.channel_utilization)],
-        ['TX Util', fmtNum(node.air_util_tx)],
-        ['Uptime (s)', node.uptime_seconds],
-        ['Latitude', node.latitude],
-        ['Longitude', node.longitude],
-        ['Altitude (m)', node.altitude],
-        ['Updated', fmtDate(node.updated_at)],
-        ['Position Updated', fmtDate(node.position_updated_at)],
-        ['Firmware', node.firmware_version],
-        ['Node ID', node.node_id_hex || node.node_id],
-        ['Region', node.region_name || node.region],
-        ['Preset', node.modem_preset_name || node.modem_preset]
+        ['Battery', latest.battery, '%', 0],
+        ['Voltage', latest.volts, ' V', 3],
+        ['Channel use', latest.channel, '%', 2],
+        ['TX airtime', latest.tx, '%', 3],
+        ['Uptime', latest.uptime, '', 0]
       ];
-
-      let html = '';
-      for (const [label, value] of fields) {
-        if (value === undefined || value === null || value === '') continue;
-        html += `<div class='info-box'><span class='label'>${label}:</span> <span class='value'>${value}</span></div>`;
+      const grid = document.getElementById('info');
+      grid.replaceChildren();
+      for (const [label, value, unit, decimals] of fields) {
+        if (!valid(value)) continue;
+        const row = document.createElement('div');
+        row.className = 'info-box';
+        const name = document.createElement('span');
+        name.className = 'label';
+        name.textContent = label;
+        const result = document.createElement('span');
+        result.className = 'value';
+        result.textContent = label === 'Uptime'
+          ? Math.floor(value / 86400) + 'd ' + Math.floor(value / 3600 % 24) + 'h ' + Math.floor(value / 60 % 60) + 'm'
+          : value.toFixed(decimals) + unit;
+        row.append(name, result);
+        grid.append(row);
       }
-
-      box.innerHTML = html;
     }
 
-    load();
+    async function request(url) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 10000);
+      try {
+        const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+        if (!response.ok) throw new Error('Service unavailable');
+        return await response.json();
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    async function loadTelemetry() {
+      try {
+        const data = await request('https://map.nikdocz1234.workers.dev/');
+        const nodes = Array.isArray(data) ? data : data.nodes ?? data.data;
+        const node = nodes.find(n => n?.short_name?.toLowerCase() === 'vex1');
+        const time = Date.parse(node?.updated_at);
+        if (!valid(time) || time < latest.time || time > Date.now() + 60000) {
+          showReading('No newer mesh report available.');
+          return;
+        }
+        const reading = { time, battery: node.battery_level, volts: node.voltage,
+          channel: node.channel_utilization, tx: node.air_util_tx, uptime: node.uptime_seconds };
+        if (![reading.battery, reading.volts, reading.channel, reading.tx, reading.uptime].some(valid)) {
+          showReading('No new measurements available.');
+          return;
+        }
+        latest = reading;
+        showReading(Date.now() - time > 7200000 ? 'This report is over two hours old.' : '');
+      } catch {
+        showReading('The public mesh feed is unavailable.');
+      }
+    }
+
+    async function countView() {
+      const counter = document.getElementById('visitor-count');
+      const base = 'https://api.counterapi.dev/v2/vexi123/vexi1234';
+      // Each page load gets one increment. A failed response only triggers a read.
+      for (const path of ['/up', '']) {
+        try {
+          const result = await request(base + path + '?visit=' + Date.now());
+          const views = result?.data?.up_count;
+          if (!Number.isSafeInteger(views) || views < 0) continue;
+          counter.textContent = views.toLocaleString('en-US');
+          return;
+        } catch { /* Try the read-only endpoint if the increment fails. */ }
+      }
+      counter.textContent = 'Unavailable';
+    }
+
+    countView();
+    showReading('Checking the public mesh feed…');
+    loadTelemetry();
+    setInterval(loadTelemetry, 300000);
   </script>
-<script src="https://cdn.jsdelivr.net/npm/counterapi/dist/counter.browser.min.js"></script>
-<script>
-document.addEventListener("DOMContentLoaded", function () {
-
-  const counter = new Counter({ workspace: "vexi123" });
-
-  counter.up("vexi1234")
-    .then(result => {
-      console.log("COUNTERAPI RAW RESULT:", result);
-
-      const el = document.getElementById("visitor-count");
-
-      // Correct extraction based on your API response format
-      const val = result.data?.value;
-
-      el.textContent = val ?? "ERR";
-    })
-    .catch(err => {
-      console.error("CounterAPI Error:", err);
-      document.getElementById("visitor-count").textContent = "ERR";
-    });
-
-});
-</script>
-
-
-
 
   <footer>
     Vex1 Meshtastic Node • Live Mesh Telemetry
